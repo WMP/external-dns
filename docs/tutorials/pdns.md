@@ -69,6 +69,34 @@ The filter can also match parent zones. For example `--domain-filter=a.example.c
 
 `--regex-domain-filter` limits possible domains and target zone with a regex. It overrides domain filters and can be specified only once.
 
+### Creating Disabled Records (`--pdns-create-disabled`)
+
+When the `--pdns-create-disabled` argument is specified, external-dns will create new DNS records with the `disabled: true` flag in PowerDNS. This prevents the records from being publicly visible until they are manually enabled by an administrator.
+
+This is useful when you want to require manual verification before DNS records become active. For example:
+
+```yaml
+- --pdns-create-disabled=true
+```
+
+With this option enabled:
+- New DNS records created by external-dns will have `disabled: true` in PowerDNS
+- An administrator must manually set `disabled: false` in PowerDNS to make the record public
+- When DNS records are updated (e.g., IP address changes), the new record will also be created with `disabled: true`
+
+### Ignoring Disabled Status (`--pdns-ignore-disabled-status`)
+
+**EXPERIMENTAL**: When the `--pdns-ignore-disabled-status` argument is specified, external-dns will treat all DNS records equally, regardless of their `disabled` status in PowerDNS.
+
+This option is useful when combined with `--pdns-create-disabled` to ensure external-dns manages the lifecycle of records without overwriting manual administrative changes to the disabled status.
+
+```yaml
+- --pdns-create-disabled=true
+- --pdns-ignore-disabled-status=true
+```
+
+**Note**: This feature is experimental and its behavior (especially during record updates) may change in future versions based on real-world usage patterns.
+
 ## RBAC
 
 If your cluster is RBAC enabled, you also need to setup the following, before you can run external-dns:
