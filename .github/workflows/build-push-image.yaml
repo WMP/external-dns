@@ -1,0 +1,65 @@
+name: Build and Push Docker Image
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master, feature/pdns-create-disabled]
+
+permissions:
+  contents: read
+  packages: write # Required for pushing to ghcr.io
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        if: github.event_name == 'push' # Only on push, not on PR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract version and branch
+        id: version
+        run: |
+          BRANCH=$(echo ${GITHUB_REF#refs/heads/} | sed 's/\//-/g')
+          TAG="v0.0.1-${BRANCH}"
+          # Convert to lowercase (required by ghcr.io)
+          IMAGE=$(echo "ghcr.io/${{ github.repository_owner }}/external-dns:${TAG}" | tr '[:upper:]' '[:lower:]')
+          echo "tag=${TAG}" >> $GITHUB_OUTPUT
+          echo "image=${IMAGE}" >> $GITHUB_OUTPUT
+          echo "Branch: ${BRANCH}"
+          echo "Tag: ${TAG}"
+          echo "Image: ${IMAGE}"
+
+      - name: Build and push
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          push: ${{ github.event_name == 'push' }} # Only push on push events
+          tags: ${{ steps.version.outputs.image }}
+          cache-from: type=registry,ref=ghcr.io/WMP/external-dns:buildcache
+          cache-to: type=registry,ref=ghcr.io/WMP/external-dns:buildcache,mode=max
+          platforms: linux/amd64
+
+      - name: Print Image Info
+        if: success()
+        run: |
+          echo "✅ Build succeeded!"
+          echo "Image: ${{ steps.version.outputs.image }}"
+          if [ "${{ github.event_name }}" == "push" ]; then
+            echo "Image pushed to ghcr.io"
+            echo "Pull with: docker pull ${{ steps.version.outputs.image }}"
+          else
+            echo "This is a PR - image was built but not pushed"
+          fi

@@ -258,11 +258,13 @@ func buildProvider(
 		p, err = pdns.NewPDNSProvider(
 			ctx,
 			pdns.PDNSConfig{
-				DomainFilter: domainFilter,
-				DryRun:       cfg.DryRun,
-				Server:       cfg.PDNSServer,
-				ServerID:     cfg.PDNSServerID,
-				APIKey:       cfg.PDNSAPIKey,
+				DomainFilter:         domainFilter,
+				DryRun:               cfg.DryRun,
+				Server:               cfg.PDNSServer,
+				ServerID:             cfg.PDNSServerID,
+				APIKey:               cfg.PDNSAPIKey,
+				CreateDisabled:       cfg.PDNSCreateDisabled,
+				IgnoreDisabledStatus: cfg.PDNSIgnoreDisabledStatus,
 				TLSConfig: pdns.TLSConfig{
 					SkipTLSVerify:         cfg.PDNSSkipTLSVerify,
 					CAFilePath:            cfg.TLSCA,

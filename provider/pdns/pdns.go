@@ -58,16 +58,22 @@ const (
 	retryLimit = 3
 	// time in milliseconds
 	retryAfterTime = 250 * time.Millisecond
+	// PDNSCreateDisabledDefault : default value for CreateDisabled option
+	PDNSCreateDisabledDefault = false
+	// PDNSIgnoreDisabledStatusDefault : default value for IgnoreDisabledStatus option (EXPERIMENTAL)
+	PDNSIgnoreDisabledStatusDefault = false
 )
 
 // PDNSConfig is comprised of the fields necessary to create a new PDNSProvider
 type PDNSConfig struct {
-	DomainFilter *endpoint.DomainFilter
-	DryRun       bool
-	Server       string
-	ServerID     string
-	APIKey       string
-	TLSConfig    TLSConfig
+	DomainFilter         *endpoint.DomainFilter
+	DryRun               bool
+	Server               string
+	ServerID             string
+	APIKey               string
+	TLSConfig            TLSConfig
+	CreateDisabled       bool
+	IgnoreDisabledStatus bool
 }
 
 // TLSConfig is comprised of the TLS-related fields necessary to create a new PDNSProvider
@@ -135,11 +141,13 @@ type PDNSAPIProvider interface {
 
 // PDNSAPIClient : Struct that encapsulates all the PowerDNS specific implementation details
 type PDNSAPIClient struct {
-	dryRun       bool
-	serverID     string
-	authCtx      context.Context
-	client       *pgo.APIClient
-	domainFilter *endpoint.DomainFilter
+	dryRun               bool
+	serverID             string
+	authCtx              context.Context
+	client               *pgo.APIClient
+	domainFilter         *endpoint.DomainFilter
+	createDisabled       bool
+	ignoreDisabledStatus bool
 }
 
 // ListZones : Method returns all enabled zones from PowerDNS
@@ -249,11 +257,13 @@ func NewPDNSProvider(ctx context.Context, config PDNSConfig) (*PDNSProvider, err
 
 	provider := &PDNSProvider{
 		client: &PDNSAPIClient{
-			dryRun:       config.DryRun,
-			serverID:     config.ServerID,
-			authCtx:      context.WithValue(ctx, pgo.ContextAPIKey, pgo.APIKey{Key: config.APIKey}),
-			client:       pgo.NewAPIClient(pdnsClientConfig),
-			domainFilter: config.DomainFilter,
+			dryRun:               config.DryRun,
+			serverID:             config.ServerID,
+			authCtx:              context.WithValue(ctx, pgo.ContextAPIKey, pgo.APIKey{Key: config.APIKey}),
+			client:               pgo.NewAPIClient(pdnsClientConfig),
+			domainFilter:         config.DomainFilter,
+			createDisabled:       config.CreateDisabled,
+			ignoreDisabledStatus: config.IgnoreDisabledStatus,
 		},
 	}
 	return provider, nil
@@ -266,7 +276,8 @@ func (p *PDNSProvider) convertRRSetToEndpoints(rr pgo.RrSet) ([]*endpoint.Endpoi
 
 	for _, record := range rr.Records {
 		// If a record is "Disabled", it's not supposed to be "visible"
-		if !record.Disabled {
+		// Unless IgnoreDisabledStatus is set, in which case we include all records regardless of disabled status
+		if !record.Disabled || p.client.(*PDNSAPIClient).ignoreDisabledStatus {
 			targets = append(targets, record.Content)
 		}
 	}
@@ -323,7 +334,12 @@ func (p *PDNSProvider) ConvertEndpointsToZones(eps []*endpoint.Endpoint, changet
 					if ep.RecordType == "CNAME" || ep.RecordType == "ALIAS" || ep.RecordType == "MX" || ep.RecordType == "SRV" {
 						t = provider.EnsureTrailingDot(t)
 					}
-					records = append(records, pgo.Record{Content: t})
+					record := pgo.Record{Content: t}
+					// Set Disabled flag if CreateDisabled is enabled and we're creating/replacing records
+					if p.client.(*PDNSAPIClient).createDisabled && changetype == PdnsReplace {
+						record.Disabled = true
+					}
+					records = append(records, record)
 				}
 
 				if dnsname == zone.Name && ep.RecordType == "CNAME" {
